@@ -18,19 +18,28 @@ const OpenAI = require('openai');
 const app = express();
 const PORT = process.env.PORT || 3001;
 
-if (!process.env.OPENAI_API_KEY) {
-  console.error('Missing OPENAI_API_KEY. Set it in your environment or a .env file before starting the server.');
+const USE_GEMINI = !!process.env.GEMINI_API_KEY;
+if (!USE_GEMINI && !process.env.OPENAI_API_KEY) {
+  console.error('Missing GEMINI_API_KEY or OPENAI_API_KEY. Set one in your environment or a .env file before starting the server.');
   process.exit(1);
 }
 
-const openai = new OpenAI({
-  apiKey: process.env.OPENAI_API_KEY,
-  baseURL: 'https://openrouter.ai/api/v1',
-  defaultHeaders: {
-    'HTTP-Referer': 'https://ektara-backend.onrender.com',
-    'X-Title': 'Ektara',
-  },
-});
+const openai = USE_GEMINI
+  ? new OpenAI({
+      apiKey: process.env.GEMINI_API_KEY,
+      baseURL: 'https://generativelanguage.googleapis.com/v1beta/openai/',
+    })
+  : new OpenAI({
+      apiKey: process.env.OPENAI_API_KEY,
+      baseURL: 'https://openrouter.ai/api/v1',
+      defaultHeaders: {
+        'HTTP-Referer': 'https://ektara-backend.onrender.com',
+        'X-Title': 'Ektara',
+      },
+    });
+
+const TEXT_MODEL = USE_GEMINI ? 'gemini-2.5-flash' : 'openai/gpt-4o-mini';
+const MULTIMODAL_MODEL = USE_GEMINI ? 'gemini-2.5-flash' : 'google/gemini-2.5-flash';
 
 // Allow requests from any origin by default (fine for a prototype).
 // Tighten this to your actual frontend's domain before going further than a prototype.
@@ -77,7 +86,7 @@ app.post('/process-entry', async (req, res) => {
 
   try {
     const completion = await openai.chat.completions.create({
-      model: 'openai/gpt-4o-mini',
+      model: TEXT_MODEL,
       temperature: 0,
       response_format: { type: 'json_object' },
       messages: [
@@ -169,7 +178,7 @@ app.post('/find-entries', async (req, res) => {
 
   try {
     const completion = await openai.chat.completions.create({
-      model: 'openai/gpt-4o-mini',
+      model: TEXT_MODEL,
       temperature: 0,
       response_format: { type: 'json_object' },
       messages: [
@@ -265,7 +274,7 @@ app.post('/transcribe', async (req, res) => {
       transcript = (result.text || '').trim();
     } else {
       const completion = await openai.chat.completions.create({
-        model: 'google/gemini-2.5-flash',
+        model: MULTIMODAL_MODEL,
         temperature: 0,
         messages: [
           {
@@ -307,7 +316,7 @@ app.post('/ocr-handwriting', async (req, res) => {
 
   try {
     const completion = await openai.chat.completions.create({
-      model: 'google/gemini-2.5-flash',
+      model: MULTIMODAL_MODEL,
       temperature: 0,
       messages: [
         {
