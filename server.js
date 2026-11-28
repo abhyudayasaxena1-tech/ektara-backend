@@ -233,9 +233,10 @@ app.post('/find-entries', async (req, res) => {
  * returns: { transcript: string }
  *
  * Uses:
+ *   - ElevenLabs Scribe (scribe_v1) if ELEVENLABS_API_KEY is set
  *   - Groq whisper-large-v3-turbo if GROQ_API_KEY is set
  *   - OpenAI gpt-4o-transcribe if OPENAI_API_KEY is a direct OpenAI key (not sk-or-)
- *   - OpenRouter google/gemini-2.5-flash (multimodal audio) otherwise
+ *   - OpenRouter / Gemini multimodal audio otherwise
  */
 app.post('/transcribe', async (req, res) => {
   const audioBase64 = (req.body && req.body.audio ? String(req.body.audio) : '').trim();
@@ -255,7 +256,23 @@ app.post('/transcribe', async (req, res) => {
     let transcript = '';
     const apiKey = process.env.OPENAI_API_KEY || '';
 
-    if (process.env.GROQ_API_KEY) {
+    if (process.env.ELEVENLABS_API_KEY) {
+      const buf = Buffer.from(audioBase64, 'base64');
+      const form = new FormData();
+      form.append('model_id', 'scribe_v1');
+      form.append('file', new Blob([buf], { type: mimeType }), `recording.${format}`);
+      const elRes = await fetch('https://api.elevenlabs.io/v1/speech-to-text', {
+        method: 'POST',
+        headers: { 'xi-api-key': process.env.ELEVENLABS_API_KEY },
+        body: form,
+      });
+      if (!elRes.ok) {
+        const errBody = await elRes.text();
+        throw new Error(`ElevenLabs STT error ${elRes.status}: ${errBody}`);
+      }
+      const elData = await elRes.json();
+      transcript = (elData.text || '').trim();
+    } else if (process.env.GROQ_API_KEY) {
       const groq = new OpenAI({
         apiKey: process.env.GROQ_API_KEY,
         baseURL: 'https://api.groq.com/openai/v1',
