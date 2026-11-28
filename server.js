@@ -18,7 +18,7 @@ const OpenAI = require('openai');
 const app = express();
 const PORT = process.env.PORT || 3001;
 
-const USE_GEMINI = !!process.env.GEMINI_API_KEY;
+const USE_GEMINI = !!process.env.GEMINI_API_KEY && !process.env.OPENAI_API_KEY;
 if (!USE_GEMINI && !process.env.OPENAI_API_KEY) {
   console.error('Missing GEMINI_API_KEY or OPENAI_API_KEY. Set one in your environment or a .env file before starting the server.');
   process.exit(1);
@@ -28,10 +28,12 @@ const openai = USE_GEMINI
   ? new OpenAI({
       apiKey: process.env.GEMINI_API_KEY,
       baseURL: 'https://generativelanguage.googleapis.com/v1beta/openai/',
+      timeout: 20000,
     })
   : new OpenAI({
       apiKey: process.env.OPENAI_API_KEY,
       baseURL: 'https://openrouter.ai/api/v1',
+      timeout: 20000,
       defaultHeaders: {
         'HTTP-Referer': 'https://ektara-backend.onrender.com',
         'X-Title': 'Ektara',
@@ -88,6 +90,7 @@ app.post('/process-entry', async (req, res) => {
     const completion = await openai.chat.completions.create({
       model: TEXT_MODEL,
       temperature: 0,
+      max_tokens: 2048,
       response_format: { type: 'json_object' },
       messages: [
         {
@@ -180,6 +183,7 @@ app.post('/find-entries', async (req, res) => {
     const completion = await openai.chat.completions.create({
       model: TEXT_MODEL,
       temperature: 0,
+      max_tokens: 2048,
       response_format: { type: 'json_object' },
       messages: [
         {
@@ -276,6 +280,7 @@ app.post('/transcribe', async (req, res) => {
       const completion = await openai.chat.completions.create({
         model: MULTIMODAL_MODEL,
         temperature: 0,
+        max_tokens: 2048,
         messages: [
           {
             role: 'system',
@@ -318,6 +323,7 @@ app.post('/ocr-handwriting', async (req, res) => {
     const completion = await openai.chat.completions.create({
       model: MULTIMODAL_MODEL,
       temperature: 0,
+      max_tokens: 1024,
       messages: [
         {
           role: 'system',
