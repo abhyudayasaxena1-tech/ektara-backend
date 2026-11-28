@@ -38,8 +38,8 @@ const openai = USE_GEMINI
       },
     });
 
-const TEXT_MODEL = USE_GEMINI ? 'gemini-2.5-flash' : 'openai/gpt-4o-mini';
-const MULTIMODAL_MODEL = USE_GEMINI ? 'gemini-2.5-flash' : 'google/gemini-2.5-flash';
+const TEXT_MODEL = USE_GEMINI ? 'gemini-3.8-flash' : 'openai/gpt-4o-mini';
+const MULTIMODAL_MODEL = USE_GEMINI ? 'gemini-3.8-flash' : 'google/gemini-2.5-flash';
 
 // Allow requests from any origin by default (fine for a prototype).
 // Tighten this to your actual frontend's domain before going further than a prototype.
