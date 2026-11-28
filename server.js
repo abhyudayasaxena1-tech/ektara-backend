@@ -321,7 +321,7 @@ app.post('/ocr-handwriting', async (req, res) => {
 
   try {
     const completion = await openai.chat.completions.create({
-      model: MULTIMODAL_MODEL,
+      model: TEXT_MODEL,
       temperature: 0,
       max_tokens: 1024,
       messages: [
