@@ -1,5 +1,5 @@
 /**
- * Ektara AI — backend
+ * Ektara — backend
  * ---------------------------------------------------------------
  * One job: take a raw spoken/typed journal transcript and return
  *   1) formatted   — same wording & meaning, lightly cleaned up
@@ -35,7 +35,7 @@ const openai = new OpenAI({
 // Allow requests from any origin by default (fine for a prototype).
 // Tighten this to your actual frontend's domain before going further than a prototype.
 app.use(cors());
-app.use(express.json({ limit: '200kb' }));
+app.use(express.json({ limit: '50mb' }));
 
 // Lightweight shared-secret check. Not real user auth — just stops randoms who
 // find your backend URL from spending your OpenAI credits. Set APP_SHARED_SECRET
@@ -78,30 +78,28 @@ app.post('/process-entry', async (req, res) => {
   try {
     const completion = await openai.chat.completions.create({
       model: 'openai/gpt-4o-mini',
-      temperature: 0.4,
+      temperature: 0,
       response_format: { type: 'json_object' },
       messages: [
         {
           role: 'system',
           content: [
-            'You process personal voice-journal transcripts for a private journaling app used mainly by teenagers.',
-            'You will receive RAW text: an unedited transcript of someone speaking or typing about their day, possibly informal, run-on, or grammatically rough.',
+            'You process personal voice-journal transcripts for a private journaling app.',
+            'You will receive RAW text: the exact verbatim of an entry (Original Entry).',
             '',
             'Produce exactly two outputs:',
             '',
             '1. "formatted":',
-            '   - Process the entire raw verbatim and lightly correct it: fix grammar, spelling, and punctuation per standard English usage, and fix obvious transcription errors.',
-            '   - This is NOT a content change. Do not add information, remove information, change the meaning, change the tone, or rewrite their voice. If the raw text is already clean, return it almost unchanged.',
-            '   - Split the result into natural paragraphs of plain prose — never bullet points, never numbered lists. Paragraphs should generally run about 10 to 50 words each, but this is a loose guideline, not a hard rule: never cut a sentence short or force an awkward break just to hit a length. Separate paragraphs with a blank line (two newline characters) between them, so the spacing is visually clear.',
+            '   - Process the entirety of RAW verbatim. Make each sentence merely grammatically correct (Oxford English Dictionary guidelines: punctuation and basic English fixes only), without changing the context, meaning, or tone.',
+            '   - STRICT ANTI-HALLUCINATION RULE: Never add any content, events, feelings, or sentences that are not in RAW. If RAW is "i like school", "formatted" MUST be "I like school." — nothing more.',
+            '   - Split into smaller paragraphs of plain prose — never bullet points, never numbered lists, just blank lines (two newlines) between paragraphs. Ideally 10 to 50 words per paragraph (tentative; never cut a sentence short or pad text to hit this).',
             '   - Keep first-person ("I").',
             '',
             '2. "summary":',
-            '   - A second-person summary of what they shared, at most 100 words. Stay well under 100 if the entry is short — never pad it out.',
-            '   - Rewrite first person as second person directly (e.g. "I felt really bad today" becomes "You felt really bad today"). Do NOT convert to reported/indirect speech (do not write "You said that you felt..." or "You mentioned feeling...") — keep the same direct, immediate register the person used, just swap the pronoun and verb agreement.',
-            '   - Only describe feelings or emotions the person actually stated themselves in the raw text. Never infer, diagnose, or name an emotion they did not explicitly mention. If they did not say how they felt, do not guess or supply a feeling for them — describe what happened instead.',
-            '   - Do not add advice, judgments, morals, or assumptions beyond what they actually said.',
-            '   - Do not include a date or "Day X" heading of any kind — the app adds that separately. Start directly with the content.',
-            '   - Purpose: this is read later to help the person quickly recall what happened on a given day, so prioritize the concrete events and details they mentioned, not vague vibes.',
+            '   - Never exceed 100 words, and NEVER add any content that is not in RAW. If RAW is short, keep the summary equally short.',
+            '   - Write in 2nd person directly without changing from direct to reported speech (e.g. "I felt really bad today" -> "You felt really bad today", "I like school" -> "You like school.").',
+            '   - Only mention feelings/emotions explicitly stated in RAW; never infer or determine an emotion the user did not state.',
+            '   - Do not include a date heading (the app adds the day and date on the first line separately).',
             '',
             'Respond ONLY with a JSON object of the exact shape: {"formatted": "...", "summary": "..."}',
           ].join('\n'),
@@ -213,6 +211,122 @@ app.post('/find-entries', async (req, res) => {
   } catch (err) {
     console.error('find-entries error:', err.message);
     res.status(502).json({ error: 'Could not search entries right now. Please try again in a moment.' });
+  }
+});
+
+/**
+ * POST /transcribe
+ * body: { audio: string (base64), mimeType?: string }
+ * returns: { transcript: string }
+ *
+ * Uses:
+ *   - Groq whisper-large-v3-turbo if GROQ_API_KEY is set
+ *   - OpenAI gpt-4o-transcribe if OPENAI_API_KEY is a direct OpenAI key (not sk-or-)
+ *   - OpenRouter google/gemini-2.5-flash (multimodal audio) otherwise
+ */
+app.post('/transcribe', async (req, res) => {
+  const audioBase64 = (req.body && req.body.audio ? String(req.body.audio) : '').trim();
+  const mimeType = (req.body && req.body.mimeType ? String(req.body.mimeType) : 'audio/webm').toLowerCase();
+
+  if (!audioBase64) {
+    return res.status(400).json({ error: 'Missing "audio" data in request body.' });
+  }
+
+  const format = mimeType.includes('mp4') ? 'mp4'
+    : mimeType.includes('ogg') ? 'ogg'
+    : mimeType.includes('wav') ? 'wav'
+    : mimeType.includes('mp3') || mimeType.includes('mpeg') ? 'mp3'
+    : 'webm';
+
+  try {
+    let transcript = '';
+    const apiKey = process.env.OPENAI_API_KEY || '';
+
+    if (process.env.GROQ_API_KEY) {
+      const groq = new OpenAI({
+        apiKey: process.env.GROQ_API_KEY,
+        baseURL: 'https://api.groq.com/openai/v1',
+      });
+      const buf = Buffer.from(audioBase64, 'base64');
+      const file = await OpenAI.toFile(buf, `recording.${format}`, { type: mimeType });
+      const result = await groq.audio.transcriptions.create({
+        model: 'whisper-large-v3-turbo',
+        file,
+      });
+      transcript = (result.text || '').trim();
+    } else if (apiKey && !apiKey.startsWith('sk-or-')) {
+      const directOpenAI = new OpenAI({ apiKey });
+      const buf = Buffer.from(audioBase64, 'base64');
+      const file = await OpenAI.toFile(buf, `recording.${format}`, { type: mimeType });
+      const result = await directOpenAI.audio.transcriptions.create({
+        model: 'gpt-4o-transcribe',
+        file,
+      });
+      transcript = (result.text || '').trim();
+    } else {
+      const completion = await openai.chat.completions.create({
+        model: 'google/gemini-2.5-flash',
+        temperature: 0,
+        messages: [
+          {
+            role: 'system',
+            content: 'Transcribe the spoken audio verbatim with accurate punctuation and capitalization. Preserve the speaker\'s exact words (including Indian-English or mixed phrasing). Output ONLY the transcript text, with no commentary or quotes.',
+          },
+          {
+            role: 'user',
+            content: [
+              {
+                type: 'input_audio',
+                input_audio: { data: audioBase64, format },
+              },
+            ],
+          },
+        ],
+      });
+      transcript = (completion.choices?.[0]?.message?.content || '').trim();
+    }
+
+    res.json({ transcript });
+  } catch (err) {
+    console.error('transcribe error:', err.message);
+    res.status(502).json({ error: 'Could not transcribe audio right now. Please try again.' });
+  }
+});
+
+/**
+ * POST /ocr-handwriting
+ * body: { image: string (data URL or base64 PNG) }
+ * returns: { text: string }
+ */
+app.post('/ocr-handwriting', async (req, res) => {
+  const rawImg = (req.body && req.body.image ? String(req.body.image) : '').trim();
+  if (!rawImg) {
+    return res.status(400).json({ error: 'Missing "image" in request body.' });
+  }
+  const imageUrl = rawImg.startsWith('data:') ? rawImg : `data:image/png;base64,${rawImg}`;
+
+  try {
+    const completion = await openai.chat.completions.create({
+      model: 'google/gemini-2.5-flash',
+      temperature: 0,
+      messages: [
+        {
+          role: 'system',
+          content: 'You are a handwriting-to-text OCR engine for personal journal pages. Read the handwritten notes in the image carefully and transcribe them verbatim as plain text. Pay close attention to word spacing, punctuation, and line breaks so words are never merged together. Output ONLY the transcribed text with no commentary. If the page has no legible handwriting, return an empty string.',
+        },
+        {
+          role: 'user',
+          content: [
+            { type: 'image_url', image_url: { url: imageUrl } },
+          ],
+        },
+      ],
+    });
+    const text = (completion.choices?.[0]?.message?.content || '').trim();
+    res.json({ text });
+  } catch (err) {
+    console.error('ocr-handwriting error:', err.message);
+    res.status(502).json({ error: 'Could not read handwriting right now.' });
   }
 });
 
