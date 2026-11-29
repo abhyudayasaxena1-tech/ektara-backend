@@ -40,12 +40,24 @@ const openai = USE_GEMINI
       },
     });
 
-const TEXT_MODEL = USE_GEMINI ? 'gemini-3.8-flash' : 'openai/gpt-4o-mini';
-const MULTIMODAL_MODEL = USE_GEMINI ? 'gemini-3.8-flash' : 'google/gemini-2.5-flash';
+const TEXT_MODEL = USE_GEMINI ? 'gemini-2.5-flash' : 'openai/gpt-4o-mini';
+const MULTIMODAL_MODEL = USE_GEMINI ? 'gemini-2.5-flash' : 'google/gemini-2.5-flash';
 
-// Allow requests from any origin by default (fine for a prototype).
-// Tighten this to your actual frontend's domain before going further than a prototype.
-app.use(cors());
+const ALLOWED_ORIGINS = new Set([
+  'https://trackbacked-pine.space.fast',
+  'https://trackbacked-pine--v1.space.fast',
+  'http://localhost:4173',
+  'http://127.0.0.1:4173',
+]);
+app.use(cors({
+  origin(origin, callback) {
+    if (!origin) return callback(null, true);
+    if (ALLOWED_ORIGINS.has(origin) || /^https:\/\/trackbacked-pine--v\d+\.space\.fast$/.test(origin)) {
+      return callback(null, true);
+    }
+    return callback(new Error('Origin not allowed by CORS'));
+  },
+}));
 app.use(express.json({ limit: '50mb' }));
 
 // Lightweight shared-secret check. Not real user auth — just stops randoms who
